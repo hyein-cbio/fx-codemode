@@ -3,11 +3,7 @@
     "codemode": {
       "type": "stdio",
       "command": "node",
-      "args": ["src/server.js"],
-      "env": {
-        "CODEMODE_BOARD_SKILL": "${HOME}/.claude/skills/board/SKILL.md",
-        "CODEMODE_CCC_SKILL": "${HOME}/.codex/skills/ccc/SKILL.md"
-      }
+      "args": ["src/server.js"]
     }
   }
 }

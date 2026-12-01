@@ -1,15 +1,16 @@
 import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
-import { basename, isAbsolute } from 'node:path';
-import { Tool, toolError } from '@opencode/codemode';
+import { open, readdir, stat } from 'node:fs/promises';
+import { basename, isAbsolute, join } from 'node:path';
+import { Namespace, Tool, toolError } from '@opencode/codemode';
 import { Effect, Schema } from 'effect';
 
 const MAX_SKILL_BYTES = 32 * 1024;
+const SKILL_NAME_RE = /^[a-zA-Z0-9._-]{1,64}$/;
 
-async function readSkill(path, signal) {
+async function readSkillFile(filePath, { noFollow }, signal) {
   signal.throwIfAborted();
-  // Verify the opened file, and never follow a symlink at the granted filename.
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const flags = constants.O_RDONLY | constants.O_NONBLOCK | (noFollow ? constants.O_NOFOLLOW : 0);
+  const file = await open(filePath, flags);
   try {
     const stats = await file.stat();
     if (!stats.isFile() || stats.size > MAX_SKILL_BYTES) throw new Error('Invalid skill file');
@@ -31,24 +32,75 @@ async function readSkill(path, signal) {
   }
 }
 
-export function makeSkillTools(grants) {
-  return {
-    skills: {
+export async function discoverSkillGrants({ skillDirs = [], skillFiles = {} } = {}) {
+  const grants = new Map();
+
+  for (const dir of skillDirs) {
+    if (!dir || !isAbsolute(dir)) continue;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (!SKILL_NAME_RE.test(entry.name) || entry.name.startsWith('.')) continue;
+      const candidate = join(dir, entry.name, 'SKILL.md');
+      try {
+        const info = await stat(candidate);
+        if (!info.isFile()) continue;
+      } catch {
+        continue;
+      }
+      if (!grants.has(entry.name)) {
+        // Discovered skill subdirectories may themselves be symlinks (e.g. ~/.agents/skills/*),
+        // while the final SKILL.md must still be a regular non-symlink file.
+        grants.set(entry.name, { path: candidate, noFollow: true });
+      }
+    }
+  }
+
+  for (const [name, filePath] of Object.entries(skillFiles ?? {})) {
+    if (!filePath || !SKILL_NAME_RE.test(name) || !isAbsolute(filePath) || basename(filePath) !== 'SKILL.md') {
+      continue;
+    }
+    grants.set(name, { path: filePath, noFollow: true });
+  }
+
+  return grants;
+}
+
+export async function makeSkillTools(config = {}) {
+  const grants = await discoverSkillGrants(config);
+  const names = [...grants.keys()].sort();
+  if (names.length === 0) return null;
+
+  return Namespace.make({
+    description: 'Read explicitly granted SKILL.md documents.',
+    tools: {
+      list: Tool.make({
+        description: 'List the names of all granted skills.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({ skills: Schema.Array(Schema.String) }),
+        execute: Tool.idempotent(() => Effect.succeed({ skills: names })),
+      }),
       read: Tool.make({
-        description: 'Read an explicitly granted board or ccc SKILL.md. Returns UTF-8 text and byte count. Accepts no path.',
-        input: Schema.Struct({ name: Schema.Literals(['board', 'ccc']) }),
+        description: `Read a granted SKILL.md (${names.join(', ')}). Returns UTF-8 text and byte count. Accepts no path.`,
+        freeform: true,
+        input: Schema.Struct({ name: Schema.Literals(names) }),
         output: Schema.Struct({ text: Schema.String, bytes: Schema.Number }),
-        execute: ({ name }) => {
-          const path = grants[name];
-          if (!path || !isAbsolute(path) || basename(path) !== 'SKILL.md') {
+        execute: Tool.idempotent(({ name }) => {
+          const grant = grants.get(name);
+          if (!grant) {
             return Effect.fail(toolError(`No SKILL.md is granted for ${name}.`));
           }
           return Effect.tryPromise({
-            try: (signal) => readSkill(path, signal),
+            try: (signal) => readSkillFile(grant.path, { noFollow: grant.noFollow }, signal),
             catch: () => toolError(`Cannot read ${name}: expected a regular, non-symlink UTF-8 SKILL.md of at most 32 KiB.`),
           });
-        },
+        }),
       }),
     },
-  };
+  });
 }

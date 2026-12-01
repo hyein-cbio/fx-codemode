@@ -1,20 +1,47 @@
 {
   "name": "fx-codemode",
   "version": "0.1.0",
-  "private": true,
+  "description": "Local MCP server bringing the @opencode/codemode confined JavaScript interpreter to fx",
+  "license": "MIT",
   "type": "module",
+  "bin": {
+    "fx-codemode": "./src/server.js"
+  },
+  "files": [
+    "src/",
+    "LICENSE",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hyein-cbio/fx-codemode.git"
+  },
+  "homepage": "https://github.com/hyein-cbio/fx-codemode#readme",
+  "bugs": {
+    "url": "https://github.com/hyein-cbio/fx-codemode/issues"
+  },
+  "keywords": [
+    "fx",
+    "mcp",
+    "codemode",
+    "opencode",
+    "psychoscript",
+    "sandbox",
+    "javascript"
+  ],
   "engines": {
-    "node": ">=24"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "update:codemode": "npm update @opencode/codemode && npm dedupe && npm test"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@opencode/codemode": "2.4.2",
-    "acorn": "8.15.0",
-    "effect": "4.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@opencode/codemode": "^2.4.3",
+    "acorn": "^8.15.0",
+    "effect": "^4.1.0",
     "zod": "^4.0.0"
   }
 }

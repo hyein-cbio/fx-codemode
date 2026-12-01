@@ -7,9 +7,13 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const entry = fileURLToPath(new URL('../src/server.js', import.meta.url));
 
-test('Codemode over stdio', { timeout: 20_000 }, async (t) => {
-  const client = new Client({ name: 'fx-codemode-test', version: '0.1.0' });
-  const transport = new StdioClientTransport({ command: process.execPath, args: [entry] });
+test('Codemode over stdio', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'fx-codemode-test', version: '0.2.0' });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [entry],
+    env: { CODEMODE_DISABLE_WORKSPACE: '1' },
+  });
   t.after(() => client.close());
 
   const startup = performance.now();
@@ -19,12 +23,18 @@ test('Codemode over stdio', { timeout: 20_000 }, async (t) => {
     return client.callTool({ name: 'execute_js', arguments: { code, ...options } });
   }
 
-  await t.test('lists the read-only execution and inspection tools', async (t) => {
+  await t.test('lists read-only tools with provider-compatible JSON Schemas', async (t) => {
     const { tools } = await client.listTools();
     t.diagnostic(`Launch, connect and list: ${Math.round(performance.now() - startup)} ms`);
-    assert.deepEqual(tools.map(({ name }) => name), ['execute_js', 'inspect_js']);
+    assert.deepEqual(tools.map(({ name }) => name), ['execute_js', 'resume_js', 'inspect_js']);
     assert.ok(tools.every((tool) => tool.annotations.readOnlyHint));
+    assert.ok(tools.every((tool) => tool.annotations.openWorldHint === false));
     assert.deepEqual(tools[0].inputSchema.required, ['code']);
+
+    // Ensure exported JSON Schema avoids propertyNames and Unicode property escapes.
+    const serialized = JSON.stringify(tools[0].inputSchema);
+    assert.ok(!serialized.includes('propertyNames'));
+    assert.ok(!serialized.includes('ID_Start'));
   });
 
   await t.test('returns 42 and agrees with the text fallback', async (t) => {
@@ -62,20 +72,55 @@ test('Codemode over stdio', { timeout: 20_000 }, async (t) => {
     }
   });
 
-  await t.test('supports static and dynamic virtual imports, require, and JSON bindings', async () => {
+  await t.test('supports virtual stdlib modules, host extensions (path, hash), and JSON bindings', async () => {
     const result = await execute(`
       import { URL } from 'node:url';
+      import path from 'node:path';
+      import { digest, hmac, digestAsync, Hasher } from 'fx:hash';
       const { Buffer } = await import(moduleName);
       const { TextEncoder } = require('node:util');
+
+      const hasher = new Hasher('sha256');
+      hasher.update(input.text);
       return {
         hostname: new URL(input.url).hostname,
         base64: Buffer.from(input.text).toString('base64'),
         bytes: new TextEncoder().encode(input.text).length,
+        joined: path.join('a', 'b', '..', 'c.js'),
+        ext: path.extname('src/server.js'),
+        syncHash: digest('sha256', input.text),
+        asyncHash: await digestAsync('sha256', input.text),
+        streamHash: hasher.digest('hex'),
+        hmacLen: hmac('sha256', 'secret', input.text).length,
       };
-    `, { bindings: { input: { url: 'https://example.test/', text: 'fx' }, moduleName: 'node:buffer' } });
-    assert.deepEqual(result.structuredContent, {
-      ok: true, value: { hostname: 'example.test', base64: 'Zng=', bytes: 2 },
+    `, {
+      bindings: { input: { url: 'https://example.test/', text: 'fx' }, moduleName: 'node:buffer' },
+      includeExtensionCalls: true,
     });
+    assert.equal(result.isError, false);
+    const val = result.structuredContent.value;
+    assert.equal(val.hostname, 'example.test');
+    assert.equal(val.base64, 'Zng=');
+    assert.equal(val.bytes, 2);
+    assert.equal(val.joined, 'a/c.js');
+    assert.equal(val.ext, '.js');
+    assert.equal(val.syncHash, val.asyncHash);
+    assert.equal(val.syncHash, val.streamHash);
+    assert.equal(val.hmacLen, 64);
+    assert.ok(result.structuredContent.extensionCalls.some((c) => c.name === 'path.path.join'));
+    assert.ok(result.structuredContent.extensionCalls.some((c) => c.name === 'hash.hash.digestAsync'));
+  });
+
+  await t.test('supports selecting a subset of extensions and rejects unknown extension names', async () => {
+    const onlyPath = await execute('return path.basename("/a/b/c.txt");', { extensions: ['path'] });
+    assert.deepEqual(onlyPath.structuredContent, { ok: true, value: 'c.txt' });
+
+    const missingHash = await execute('return hash.digest("sha256", "x");', { extensions: ['path'] });
+    assert.equal(missingHash.isError, true);
+
+    const unknown = await execute('return 1;', { extensions: ['nonexistent'] });
+    assert.equal(unknown.isError, true);
+    assert.equal(unknown.structuredContent.error.kind, 'InvalidExtension');
   });
 
   await t.test('does not load host modules, installed packages, or local files', async () => {
@@ -91,23 +136,35 @@ test('Codemode over stdio', { timeout: 20_000 }, async (t) => {
     }
   });
 
-  await t.test('shows guest discovery and enforces per-run budgets', async () => {
-    const found = await execute('return search({ query: "skills", limit: 1 }).items[0].path;');
-    assert.deepEqual(found.structuredContent, { ok: true, value: 'tools.skills.read' });
-    const blocked = await execute('return search("skills");', { limits: { maxToolCalls: 0 } });
+  await t.test('enforces per-run budgets and preserves small values when logs overflow', async () => {
+    const blocked = await execute('return search("workspace");', { limits: { maxToolCalls: 0 } });
     assert.equal(blocked.structuredContent.error.kind, 'ToolCallLimitExceeded');
+
     const short = await execute('return "x".repeat(1000)', { limits: { maxOutputBytes: 64 } });
     assert.equal(short.structuredContent.truncated, true);
+
+    const preserved = await execute(`
+      for (let i = 0; i < 64; i++) search("x");
+      console.log("a".repeat(7200));
+      return 42;
+    `, { limits: { maxToolCalls: 64 }, includeToolCalls: true });
+    assert.equal(preserved.isError, false);
+    assert.equal(preserved.structuredContent.value, 42);
+    assert.equal(typeof preserved.structuredContent.value, 'number');
+    assert.equal(preserved.structuredContent.truncated, true);
   });
 
-  await t.test('rejects oversized bindings, reserved binding names, and over-budget requests', async () => {
+  await t.test('rejects oversized bindings, reserved names, __proto__ (top-level & nested), and over-budget limits', async () => {
     let nested = 0;
     for (let index = 0; index < 34; index++) nested = [nested];
     for (const options of [
       { bindings: { text: '가'.repeat(22_000) } },
       { bindings: { nested } },
       { bindings: { tools: {} } },
-      { limits: { timeoutMs: 2_001 } },
+      { bindings: { constructor: 1 } },
+      { bindings: JSON.parse('{"__proto__":{"polluted":true}}') },
+      { bindings: { ok: JSON.parse('{"__proto__":{"polluted":true}}') } },
+      { limits: { timeoutMs: 5_001 } },
       { limits: { maxToolCalls: 65 } },
       { limits: { maxOutputBytes: 8_193 } },
     ]) {
@@ -116,28 +173,34 @@ test('Codemode over stdio', { timeout: 20_000 }, async (t) => {
     }
   });
 
-  await t.test('inspects signatures and static references without executing', async () => {
+  await t.test('inspects truthful empty catalog, extensions, virtual modules, and static references without executing', async () => {
     const inspect = (args) => client.callTool({ name: 'inspect_js', arguments: args });
-    const catalog = (await inspect({})).structuredContent.value.catalog;
-    assert.equal(catalog[0].path, 'skills.read');
-    assert.match(catalog[0].signature, /board/);
-    const { structuredContent } = await inspect({ code: `
-      import { URL } from 'node:url';
-      search("skills");
-      await tools.skills.read({ name: 'ccc' });
-      while (true) {}
-    ` });
-    assert.deepEqual(structuredContent, {
-      ok: true,
-      value: { catalog, references: { tools: ['skills.read'], modules: ['url'], globals: ['search'] } },
-    });
-  });
+    const overview = (await inspect({})).structuredContent.value;
+    assert.match(overview.codemodeVersion, /^\d+\.\d+\.\d+/);
+    assert.equal(overview.capabilities.suspend, true);
+    assert.equal(overview.capabilities.openApi, true);
+    assert.deepEqual(overview.catalog, []);
+    assert.match(overview.searchSignature, /search/);
+    assert.deepEqual(overview.extensions.map((e) => e.name), ['path', 'hash']);
+    assert.ok(overview.virtualModules.includes('node:url'));
+    assert.ok(overview.virtualModules.includes('path'));
+    assert.ok(overview.virtualModules.includes('fx:hash'));
 
-  await t.test('grants no skill without explicit server configuration', async () => {
-    const result = await execute('return await tools.skills.read({ name: "board" })');
-    assert.equal(result.isError, true);
-    assert.equal(result.structuredContent.error.kind, 'ToolFailure');
-    assert.match(result.structuredContent.error.message, /No SKILL\.md is granted/);
+    const { structuredContent } = await inspect({
+      code: `
+        import { URL } from 'node:url';
+        import path from 'node:path';
+        search("test");
+        hash.digest("sha256", path.join("a", "b"));
+        while (true) {}
+      `,
+    });
+    assert.equal(structuredContent.ok, true);
+    assert.deepEqual(structuredContent.value.references.tools, []);
+    assert.ok(structuredContent.value.references.modules.includes('url'));
+    assert.ok(structuredContent.value.references.modules.includes('path'));
+    assert.ok(structuredContent.value.references.globals.includes('search'));
+    assert.ok(structuredContent.value.references.globals.includes('hash'));
   });
 
   await t.test('does not expose process or fetch', async () => {
@@ -154,21 +217,31 @@ test('Codemode over stdio', { timeout: 20_000 }, async (t) => {
       const payload = result.structuredContent;
       assert.equal(payload.ok, true);
       assert.equal(payload.truncated, true);
-      // The interpreter may preview an encoded string, including its opening quote.
       assert.ok(payload.value.includes(character.repeat(4)));
       assert.ok(Buffer.byteLength(JSON.stringify(payload), 'utf8') <= 8_192);
       assert.deepEqual(JSON.parse(result.content[0].text), payload);
     }
   });
 
-  await t.test('times out, rejects overlapping calls and recovers', async () => {
-    const first = execute('while (true) {}');
-    const second = execute('return 0');
-    const [timedOut, busy] = await Promise.all([first, second]);
+  await t.test('handles parallel MCP tool calls via concurrency and queueing without Busy', async () => {
+    const results = await Promise.all([
+      execute('return 1 + 1'),
+      execute('return 2 + 2'),
+      execute('return 3 + 3'),
+      execute('return 4 + 4'),
+    ]);
+    assert.deepEqual(results.map((r) => r.structuredContent), [
+      { ok: true, value: 2 },
+      { ok: true, value: 4 },
+      { ok: true, value: 6 },
+      { ok: true, value: 8 },
+    ]);
+  });
+
+  await t.test('times out infinite loop and recovers cleanly', async () => {
+    const timedOut = await execute('while (true) {}', { limits: { timeoutMs: 250 } });
     assert.equal(timedOut.isError, true);
     assert.equal(timedOut.structuredContent.error.kind, 'TimeoutExceeded');
-    assert.equal(busy.isError, true);
-    assert.equal(busy.structuredContent.error.kind, 'Busy');
     assert.deepEqual((await execute('return 7')).structuredContent, { ok: true, value: 7 });
   });
 });
