@@ -7,7 +7,7 @@ import {
   getCodeModeVersion,
   getVirtualModules,
   isErrorOfKind,
-  normalizeScanResult,
+  scanGuestProgram,
 } from './codemode-compat.js';
 import { codeModeLimits, MAX_SNAPSHOT_BYTES } from './limits.js';
 import { failure, publicResult } from './result.js';
@@ -117,10 +117,9 @@ async function run() {
 
   if (mode === 'inspect') {
     const scanGlobals = ['search', ...allExtensions.flatMap((ext) => Object.keys(ext.globals))];
-    const rawScan = code === undefined || !capabilities.scanProgram
+    const scan = code === undefined || !capabilities.scanProgram
       ? undefined
-      : CodeMode.scanProgram(code, scanGlobals);
-    const scan = normalizeScanResult(rawScan);
+      : await scanGuestProgram(code, scanGlobals);
     const result = scan && !scan.ok
       ? { ok: false, error: scan.error }
       : {

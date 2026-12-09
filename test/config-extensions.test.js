@@ -88,16 +88,23 @@ test('default path and hash extensions cover all methods, encodings, validation 
   const extensions = makeDefaultExtensions();
   const [pathExt, hashExt] = extensions;
 
-  // Direct snapshot hook round-trip
-  const hasher = hashExt.globals.hash.Hasher('sha256');
+  // Direct snapshot hook round-trip. 2.4.x stores the hooks on the extension;
+  // 2.5+ stores them on the constructible Hasher host function.
+  const hasherGlobal = hashExt.globals.hash.Hasher;
+  const hasher = typeof hasherGlobal === 'function'
+    ? hasherGlobal('sha256')
+    : hasherGlobal.run(['sha256'], {});
+  const snapshot = hashExt.snapshot ?? hasherGlobal.snapshot;
+  assert.equal(typeof snapshot.encode, 'function');
+  assert.equal(typeof snapshot.decode, 'function');
   hasher.update('hello');
-  const encoded = hashExt.snapshot.encode(hasher);
+  const encoded = snapshot.encode(hasher);
   assert.deepEqual(encoded, { algorithm: 'sha256', chunks: ['hello'] });
-  const decoded = hashExt.snapshot.decode(encoded);
+  const decoded = snapshot.decode(encoded);
   decoded.update(' world');
   assert.equal(decoded.digest('hex'), hashExt.globals.hash.digest('sha256', 'hello world', 'hex'));
-  assert.equal(hashExt.snapshot.encode('plain'), 'plain');
-  assert.equal(hashExt.snapshot.decode('plain'), 'plain');
+  assert.equal(snapshot.encode('plain'), 'plain');
+  assert.equal(snapshot.decode('plain'), 'plain');
 
   // Invalid algorithm / encoding validation
   assert.throws(() => hashExt.globals.hash.digest('sha1', 'x'), /Unsupported hash algorithm/);
