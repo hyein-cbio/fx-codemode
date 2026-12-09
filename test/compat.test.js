@@ -12,6 +12,7 @@ import {
   getVirtualModules,
   isErrorOfKind,
   normalizeScanResult,
+  scanGuestProgram,
 } from '../src/codemode-compat.js';
 import { makeDefaultExtensions } from '../src/extensions.js';
 
@@ -28,7 +29,10 @@ test('reports installed @opencode/codemode version, capabilities, and single-ins
   assert.equal(capabilities.idempotentTools, true);
   assert.equal(capabilities.durableTools, true);
 
-  // Verify fx-codemode and @opencode/codemode share compatible Effect instances.
+  // Verify fx-codemode and @opencode/codemode share one Effect module and can run it.
+  const fromServer = import.meta.resolve('effect');
+  const fromCodeMode = import.meta.resolve('effect', import.meta.resolve('@opencode/codemode'));
+  assert.equal(fromCodeMode, fromServer);
   const runtime = CodeMode.make();
   const effect = runtime.execute('return 1');
   assert.equal(Effect.isEffect(effect), true);
@@ -39,6 +43,15 @@ test('defers custom extensions automatically if a future @opencode/codemode adds
   const builtinGlobals = await getBuiltinGlobals();
   assert.ok(builtinGlobals instanceof Set);
   assert.ok(builtinGlobals.has('crypto'));
+  for (const forbidden of ['fs', 'process', 'fetch', 'child_process']) {
+    assert.equal(builtinGlobals.has(forbidden), false, forbidden);
+  }
+  const [major, minor] = getCodeModeVersion().split('.').map(Number);
+  if (major > 2 || (major === 2 && minor >= 5)) {
+    assert.equal(builtinGlobals.has('ArrayBuffer'), true);
+    assert.equal(builtinGlobals.has('Uint8Array'), true);
+    assert.equal(builtinGlobals.has('DataView'), true);
+  }
 
   const colliding = Extension.make({
     name: 'crypto-shadow',
@@ -66,6 +79,20 @@ test('defers custom extensions automatically if a future @opencode/codemode adds
   assert.ok(modules.includes('node:path'));
   assert.ok(modules.includes('node:fs'));
   assert.ok(modules.includes('fx:hash'));
+});
+
+test('scans guest source without executing it', async () => {
+  const scan = await scanGuestProgram(`
+    import path from 'node:path';
+    hash.digest('sha256', path.join('a', 'b'));
+    search('x');
+    throw new Error('scan must not run this program');
+  `, ['hash', 'path', 'search']);
+  assert.equal(scan.ok, true);
+  assert.deepEqual(scan.value.tools, []);
+  assert.ok([...scan.value.modules].includes('path'));
+  assert.ok([...scan.value.globals.keys()].includes('hash'));
+  assert.ok([...scan.value.globals.keys()].includes('search'));
 });
 
 test('adapts across catalog, error, and scanProgram shape variations', () => {

@@ -110,6 +110,27 @@ export function normalizeScanResult(scan) {
   return { ok: false, error: { kind: 'ExecutionFailure', message: 'Unexpected scanProgram result format.' } };
 }
 
+function versionAtLeast(version, major, minor) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(version ?? '');
+  if (!match) return false;
+  const maj = Number(match[1]);
+  const min = Number(match[2]);
+  return maj > major || (maj === major && min >= minor);
+}
+
+// 2.4.x `CodeMode.scanProgram` parses a source string. 2.5.0 walks an Acorn
+// program and leaves parsing to psychoscript, which is the interpreter parser.
+export async function scanGuestProgram(code, globals) {
+  const codemode = await import('@opencode/codemode');
+  if (versionAtLeast(getCodeModeVersion(), 2, 5)) {
+    const { parseProgram } = await import('psychoscript/effect');
+    const parsed = parseProgram(code);
+    if (!parsed.ok) return normalizeScanResult(parsed);
+    return normalizeScanResult(codemode.CodeMode.scanProgram(parsed.program, globals));
+  }
+  return normalizeScanResult(codemode.CodeMode.scanProgram(code, globals));
+}
+
 export function detectCapabilities(codemodeModule) {
   const cm = codemodeModule?.CodeMode;
   const tool = codemodeModule?.Tool;

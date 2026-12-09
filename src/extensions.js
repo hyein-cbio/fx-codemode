@@ -1,6 +1,9 @@
 import { createHash, createHmac } from 'node:crypto';
 import { posix } from 'node:path';
-import { Extension } from '@opencode/codemode';
+import * as CodeModePackage from '@opencode/codemode';
+
+const { Extension } = CodeModePackage;
+const Host = CodeModePackage.Host;
 
 const ALLOWED_ALGORITHMS = new Set(['sha256', 'sha384', 'sha512', 'md5']);
 const ALLOWED_ENCODINGS = new Set(['hex', 'base64', 'base64url']);
@@ -39,6 +42,32 @@ function makeHasher(algorithm, initialChunks = []) {
   };
 }
 
+const HASHER_SNAPSHOT = {
+  encode: (value) => {
+    if (value && typeof value === 'object' && HASHER_STATE in value) {
+      return value[HASHER_STATE];
+    }
+    return value;
+  },
+  decode: (data) => {
+    if (data && typeof data === 'object' && typeof data.algorithm === 'string' && Array.isArray(data.chunks)) {
+      return makeHasher(data.algorithm, data.chunks);
+    }
+    return data;
+  },
+};
+
+function makeHasherGlobal() {
+  const call = (algorithm = 'sha256') => makeHasher(algorithm);
+  // 2.4.x marks constructible functions and keeps snapshot hooks on the extension.
+  if (typeof Extension.constructible === 'function') return Extension.constructible(call);
+  // 2.5+ keeps constructible and snapshot hooks on the host function itself.
+  return Host.fn(
+    (args) => call(args[0] === undefined ? 'sha256' : args[0]),
+    { constructible: true, snapshot: HASHER_SNAPSHOT },
+  );
+}
+
 export function makeDefaultExtensions() {
   const pathExtension = Extension.make({
     name: 'path',
@@ -61,6 +90,12 @@ export function makeDefaultExtensions() {
     },
   });
 
+  const digestAsync = async (algorithm, data, encoding = 'hex') => {
+    const alg = assertAlgorithm(algorithm);
+    const enc = assertEncoding(encoding);
+    return createHash(alg).update(typeof data === 'string' ? data : String(data)).digest(enc);
+  };
+
   const hashExtension = Extension.make({
     name: 'hash',
     modules: { 'fx:hash': 'hash' },
@@ -78,28 +113,12 @@ export function makeDefaultExtensions() {
             .update(typeof data === 'string' ? data : String(data))
             .digest(enc);
         },
-        digestAsync: Extension.async(async (algorithm, data, encoding = 'hex') => {
-          const alg = assertAlgorithm(algorithm);
-          const enc = assertEncoding(encoding);
-          return createHash(alg).update(typeof data === 'string' ? data : String(data)).digest(enc);
-        }),
-        Hasher: Extension.constructible((algorithm = 'sha256') => makeHasher(algorithm)),
+        digestAsync: typeof Extension.async === 'function' ? Extension.async(digestAsync) : digestAsync,
+        Hasher: makeHasherGlobal(),
       },
     },
-    snapshot: {
-      encode: (value) => {
-        if (value && typeof value === 'object' && HASHER_STATE in value) {
-          return value[HASHER_STATE];
-        }
-        return value;
-      },
-      decode: (data) => {
-        if (data && typeof data === 'object' && typeof data.algorithm === 'string' && Array.isArray(data.chunks)) {
-          return makeHasher(data.algorithm, data.chunks);
-        }
-        return data;
-      },
-    },
+    // 2.5+ drops extension-level snapshot hooks; the Hasher host function carries them.
+    ...(typeof Extension.constructible === 'function' ? { snapshot: HASHER_SNAPSHOT } : {}),
   });
 
   return [pathExtension, hashExtension];
