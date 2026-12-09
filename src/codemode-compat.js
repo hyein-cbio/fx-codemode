@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export function getCodeModeVersion() {
   try {
@@ -24,9 +25,15 @@ export function getCodeModeVersion() {
   return 'unknown';
 }
 
+function importCodeModePsychoscript() {
+  // Use the interpreter that CodeMode resolves, even if it is installed under CodeMode.
+  const resolveFromCodeMode = createRequire(import.meta.resolve('@opencode/codemode')).resolve;
+  return import(pathToFileURL(resolveFromCodeMode('psychoscript/effect')).href);
+}
+
 export async function getBuiltinGlobals() {
   try {
-    const mod = await import('psychoscript/effect');
+    const mod = await importCodeModePsychoscript();
     if (mod.globalNames && typeof mod.globalNames[Symbol.iterator] === 'function') {
       return new Set(mod.globalNames);
     }
@@ -123,7 +130,7 @@ function versionAtLeast(version, major, minor) {
 export async function scanGuestProgram(code, globals) {
   const codemode = await import('@opencode/codemode');
   if (versionAtLeast(getCodeModeVersion(), 2, 5)) {
-    const { parseProgram } = await import('psychoscript/effect');
+    const { parseProgram } = await importCodeModePsychoscript();
     const parsed = parseProgram(code);
     if (!parsed.ok) return normalizeScanResult(parsed);
     return normalizeScanResult(codemode.CodeMode.scanProgram(parsed.program, globals));
