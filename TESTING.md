@@ -2,7 +2,7 @@
 
 This file records compatibility checks against `@opencode/codemode` and the fx CLI. It is not a claim that every platform or Node line in the manifest has been proven.
 
-The heading `Verified fx host` is reserved for a run whose required engine and platform cells all passed. This attempt does not use that heading. Node 22 cannot engine-strict install the starting tree or this candidate, and that lane is still required by the manifest.
+The heading `Verified fx host` is reserved for a run that passes all required engine and platform checks. This bootstrap check covers Node 24 on Linux x86_64. The current manifest requires Node 24 or later, matching `psychoscript`.
 
 ## Attempt 2026-12-09
 
@@ -45,9 +45,9 @@ Behavioral deltas that this server reaches:
 
 Out of scope: experimental sessions, `Host.durableFn` / `Host.namespace`, fx themes, auto-upgrade, and provider sign-in. No guest grant was added.
 
-### Node 22 lane
+### Historical Node 22 checks
 
-Manifest `engines.node` is `>=22`. The locked interpreter is not installable there.
+The starting tree and initial candidate declared `engines.node` as `>=22`. The locked interpreter already required Node 24.
 
 Unchanged `main` (`psychoscript@0.3.0`), Node `v22.23.5`, npm `11.21.1`:
 
@@ -57,11 +57,11 @@ NPM_CONFIG_ENGINE_STRICT=true npm ci --ignore-scripts --registry=https://registr
 
 Exit 1. `EBADENGINE`. `psychoscript@0.3.0` requires Node `>=24`. Actual Node `v22.23.5`.
 
-This candidate (`psychoscript@0.15.0`), same command and Node:
+Initial candidate (`psychoscript@0.15.0`), same command and Node:
 
 Exit 1. `EBADENGINE`. `psychoscript@0.15.0` requires Node `>=24`. Actual Node `v22.23.5`.
 
-This is the same support-policy conflict on both trees. It is not a regression from `2.5.0`. The suite was not run on Node 22. Passing on Node 24 does not cover this lane. Maintainer decision: raise `engines.node` to `>=24` to match `psychoscript`, or keep the manifest and accept that engine-strict install fails on Node 22. This change does not edit `engines`.
+The project now declares `engines.node` as `>=24` and rejects older versions at server startup.
 
 ### Node 24 lane
 
@@ -108,7 +108,7 @@ The same probe against unchanged `main` (`@opencode/codemode@2.4.3`, `inspect_js
 
 | Cell | Result |
 | --- | --- |
-| Node 22 engine-strict install, `main` and candidate | Failed. Pre-existing `psychoscript` Node `>=24` requirement. Suite not run. |
+| Node 22 engine-strict install, `main` and initial candidate | Rejected by `psychoscript`'s Node `>=24` requirement. Node 22 is outside the current engine range. |
 | Node 24 server suite, `main` CodeMode 2.4.3 | 47 passed, 0 failed, 0 skipped |
 | Node 24 server suite, candidate before the source edits | 20 passed, 27 failed, 0 skipped |
 | Node 24 server suite, candidate | 48 passed, 0 failed, 0 skipped |
@@ -117,4 +117,4 @@ The same probe against unchanged `main` (`@opencode/codemode@2.4.3`, `inspect_js
 | fx 0.0.19 + Node 24 + candidate, including packed bin | Host probe and packed stdio smoke passed |
 | Other fx platforms | Not run |
 
-CodeMode `2.5.0` and fx `0.0.19` passed on Node 24 / linux x86_64 after the scan and Hasher hook edits. The candidate is not marked verified overall while the Node 22 lane fails. The verified fx host record is unchanged because this repository did not have one, and this attempt does not create one.
+CodeMode `2.5.0` and fx `0.0.19` passed the bootstrap check on Node 24 / Linux x86_64 after the scan and Hasher hook edits. This result covers that release, engine and platform combination.

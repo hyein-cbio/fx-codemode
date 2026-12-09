@@ -4,7 +4,7 @@ A local MCP server that brings the `@opencode/codemode` JavaScript interpreter t
 
 ## Getting started
 
-From the project root, with Node.js 22 or later on `PATH`:
+From the project root, with Node.js 24 or later on `PATH`:
 
 ```sh
 npm ci --ignore-scripts

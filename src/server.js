@@ -7,8 +7,8 @@ import { createExecutor } from './execution.js';
 import { executeInput, inspectInput, resumeInput } from './input.js';
 import { toolResult } from './result.js';
 
-if (Number(process.versions.node.split('.')[0]) < 22) {
-  console.error('fx-codemode requires Node.js 22 or later.');
+if (Number(process.versions.node.split('.')[0]) < 24) {
+  console.error('fx-codemode requires Node.js 24 or later.');
   process.exit(1);
 }
 
