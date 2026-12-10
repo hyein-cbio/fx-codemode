@@ -2,7 +2,87 @@
 
 This file records compatibility checks against `@opencode/codemode` and the fx CLI. It is not a claim that every platform or Node line in the manifest has been proven.
 
-The heading `Verified fx host` is reserved for a run that passes all required engine and platform checks. This bootstrap check covers Node 24 on Linux x86_64. The current manifest requires Node 24 or later, matching `psychoscript`.
+The current manifest requires Node.js 24 or later, matching `psychoscript`. The verified host below is a regression reference for this tree. It is not a new minimum, and there is no documented fx floor.
+
+## Verified fx host
+
+```json
+{
+  "fxTag": "v0.0.20",
+  "fxVersion": "0.0.20",
+  "fxCommit": "1da8221cafc4df7893d5afd78ede6b93f1413837",
+  "fxReleaseId": 475925034
+}
+```
+
+Checked with `@opencode/codemode` `2.5.1` and `psychoscript` `0.16.0` on Node `v24.24.0` / Linux x86_64. The previous documented host, fx `v0.0.19`, also passed against this tree and against the `2.5.0` tree. Release: https://github.com/vercel-labs/fx/releases/tag/v0.0.20. Untested fx assets: linux aarch64, macOS aarch64, macOS x86_64.
+
+## Attempt 2026-12-10
+
+- Starting `main`: `02d74b413c238b2a42f2e4944e1eb10d745cf0aa`
+- Declared range: `@opencode/codemode` `^2.4.3` (manifest and lockfile root agree)
+- Locked CodeMode before this change: `2.5.0` (`psychoscript` `0.15.0`)
+- npm `dist-tags.latest` at lookup: `2.5.1` (stable, satisfies `^2.4.3`, greater than `2.5.0`)
+- Target CodeMode: `2.5.1`
+- Documented passing host from the 2026-12-09 record: fx `v0.0.19` (not a machine-readable `Verified fx host` record on that date, and not a minimum)
+- Target fx: `v0.0.20` (version `0.0.20`, release id `475925034`, peeled commit `1da8221cafc4df7893d5afd78ede6b93f1413837`)
+- No open pull request covered these targets
+- No documented fx floor
+
+### Provenance
+
+| Artifact | Version | Integrity |
+| --- | --- | --- |
+| `@opencode/codemode` | 2.5.0 | `sha512-pcuQM6zz8XRPzl/fIC+DfwlN4fu0q2iDJKB9lkuCVMvW5/rvPCBKyemtEn/ytil1jLLJJlxzMkxYBkwKuZBmTQ==` |
+| `@opencode/codemode` | 2.5.1 | `sha512-vgbMYmYFJ7jTCFt22TzOGBSw7rgTa1xKlEkhXaUlBm/AvSg0sxh0mV/aAr3JCV5xSi66aMUSIi04ln0LCU8NiA==` |
+| `psychoscript` | 0.15.0 | `sha512-OgJ860QthpB8zK8VqXEWkV2RGmsZWiVLj6aXx2uJT2DkosjYAgvIWF6vDjr6h+b85oKDFADZV1YJjNjIv6cj8w==` |
+| `psychoscript` | 0.16.0 | `sha512-0Wf+o5kut5kLbILX58RqNoF61rqwwD7wdhqPhoVO1oyaDB22Gkn+6Iuz4oABty1hGTZiPunpF0jSN6TlqFrQxg==` |
+| fx linux x86_64 | tag `v0.0.19` | asset `fx-linux-x86_64.tar.gz` id `851748220`, sha256 `dd581d9b359150843351428a43fb69bd7837fc94598059c3b4878a638a264cc6` |
+| fx linux x86_64 | tag `v0.0.20` | asset `fx-linux-x86_64.tar.gz` id `857606663`, sha256 `20bd61ac3d0558344d540f114d05088fc9f9f4cfeacfed394e785c9ac5af684a` |
+
+Both fx digests match the release asset digest and the `.sha256` sidecar. `fx --version` printed `0.0.19` and `0.0.20`. Node `v24.24.0` linux-x64 matches `https://nodejs.org/dist/v24.24.0/SHASUMS256.txt` (`e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17`). Neither CodeMode package publishes `engines` or `gitHead`. Both psychoscript releases require Node `>=24` and Bun `>=1.4`, and peer `effect` `^4.1.0`.
+
+### What changed, and what was tested
+
+CodeMode `2.5.1` keeps `effect` `4.1.0` and `acorn` `8.15.0`. It moves the interpreter to `psychoscript` `0.16.0`, which still pins `acorn` `8.16.0`. Published `scan.js`, `extension.js`, `tool.js`, and the OpenAPI sources are unchanged. `codemode.js` adds experimental `session.trim`. psychoscript adds `Host.getter` and session trim. The server does not call either, so guest grants stay the same. `dist/runtime/globals.js` is unchanged, so the builtin name set is unchanged. `Host.fn` options used by `hash.Hasher` are unchanged.
+
+`psychoscript` snapshot `FORMAT` moves from 4 to 5. The package README says another build rejects a snapshot. A format 4 snapshot resumes on `2.5.0` and fails on `2.5.1` with `SnapshotError`: `Invalid snapshot: format 4 is not 5.` A format 5 snapshot resumes on `2.5.1` and fails on `2.5.0` with `format 5 is not 4.` Same-version suspend/resume stays covered by `npm test`. Cross-version resume is not a contract, so no compatibility test was added.
+
+fx `v0.0.20` compared with tag `v0.0.19` (`8f46e26e1d69e1843ed7f0c77c114f24ff48b0a9`): `fx mcp` help is unchanged. Project `.mcp.json` loading still accepts a small regular file and skips a link, a non-file, or a file over 1 MiB, with a clearer diagnostic. The ask path still uses `FX_GATEWAY_CHAT_URL` `/v4/ai/language-model`, toolbox `open` then `run`, and `fx mcp approve`. Host diffs that this server does not depend on: connect-status wording, MCP login drop, shared tool-input repair, and `fx mcp call` access isolation. `fx mcp call` was not used.
+
+Out of scope: `Host.getter`, experimental `session.trim`, Google sign-in, themes, and ACP. No guest grant was added. No server source change was required.
+
+### Node 24 lane
+
+Environment: Node `v24.24.0`, npm `11.21.3`, Linux x86_64. The server process was that Node binary. npm cache and `HOME` were disposable. Installs used `NPM_CONFIG_ENGINE_STRICT=true npm ci --ignore-scripts --registry=https://registry.npmjs.org/`.
+
+Candidate graph after install:
+
+- `@opencode/codemode@2.5.1`
+- `psychoscript@0.16.0` with nested `acorn@8.16.0` and engines `node >=24`
+- root `acorn@8.15.0`, `effect@4.1.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`
+- `effect` resolved to `file:///tmp/fx-run/work/node_modules/effect/dist/index.js` from the server, `src/worker.js`, CodeMode, and psychoscript
+
+`npm audit --audit-level=moderate` and `npm audit --omit=dev --audit-level=moderate` both printed `found 0 vulnerabilities` (exit 0). The outputs match because the package has no `devDependencies`. The same two commands on the starting tree also printed `found 0 vulnerabilities`.
+
+`npm test` (`node --test`, unfiltered) on the candidate: exit 0, 48 passed, 0 failed, 0 skipped. The starting tree (`@opencode/codemode@2.5.0`): exit 0, 48 passed, 0 failed, 0 skipped. Existing assertions cover scan, Hasher suspend/resume, Effect interop, and the stdio tools. No test file changed.
+
+### fx hosts on Node 24
+
+Each cell used an isolated `HOME`, the published binary by absolute path, `FX_DISABLE_KEYCHAIN=1`, `FX_AUTO_UPGRADE=0`, `FX_TEST_SKIP_ONBOARDING=1`, `FX_E2E_DISABLE_DOTENV=1`, and a loopback gateway for `/coding-agent/v1/models` and `/v4/ai/language-model`. Non-loopback egress was unreachable. No live model was used.
+
+| Cell | Result |
+| --- | --- |
+| CodeMode 2.5.0 + fx 0.0.19 | Probe exit 0 |
+| CodeMode 2.5.0 + fx 0.0.20 | Probe exit 0 |
+| CodeMode 2.5.1 + fx 0.0.19 | Probe exit 0 |
+| CodeMode 2.5.1 + fx 0.0.20 | Probe exit 0 |
+
+On the candidate with fx `0.0.20`: before approval, `fx mcp show codemode --json` was `waiting_for_approval` with no tools, and `fx ask` skipped `codemode`. After `fx mcp approve codemode`, show was `ready` with `execute_js`, `resume_js`, and `inspect_js` (protocol `2025-11-25`). `fx ask --json --auto --no-save` exited 0. Toolbox runs observed arithmetic `42`, `codemodeVersion` `2.5.1`, suspend then resume sum `179999700000` and digest `c0f66f61c9a99fd7f4ab9af4770a7c2024fc3c85ddacbaeef145bf8666086643`, and `return process` with `isError: true`. fx listed that last `mcp_codemode_execute_js` call as `status: error`. The server process was gone after fx exited. The other three cells reported the same behavior for their runtime version.
+
+### Packed bin
+
+`npm pack --dry-run --json --ignore-scripts` lists 16 files: `package.json`, `LICENSE`, `README.md`, and `src/*.js`, including `src/server.js`. It does not list tests, the lockfile, or credentials. A disposable extract with the candidate lockfile staged only in that copy installed with engine-strict `npm ci` on Node 24 (exit 0, CodeMode `2.5.1`). The stdio client against that `src/server.js` listed the three tools, executed `42` with matching text and structured content, reported `codemodeVersion` `2.5.1` from `inspect_js`, returned the `process` reference as an error, and resumed the hasher snapshot.
 
 ## Attempt 2026-12-09
 
