@@ -211,6 +211,43 @@ test('Codemode over stdio', { timeout: 30_000 }, async (t) => {
     }
   });
 
+  await t.test('keeps the Acorn source gate ahead of CodeMode TypeScript erasure', async () => {
+    const code = 'const x: number = 1; return x;';
+    const executed = await execute(code);
+    assert.equal(executed.isError, true);
+    assert.equal(executed.structuredContent.error.kind, 'ParseError');
+
+    const inspected = await client.callTool({ name: 'inspect_js', arguments: { code } });
+    assert.equal(inspected.isError, true);
+    assert.equal(inspected.structuredContent.error.kind, 'ParseError');
+  });
+
+  await t.test('keeps JavaScript meaning when CodeMode would otherwise erase TypeScript', async () => {
+    const readonlyField = 'class Config {\n  readonly\n  enabled = true\n}\nreturn Object.keys(new Config());';
+    const fields = await execute(readonlyField);
+    assert.equal(fields.isError, false);
+    assert.deepEqual(fields.structuredContent.value, ['readonly', 'enabled']);
+
+    const chained = await execute('const a = 1, b = 2, min = 0; return a < b > (min);');
+    assert.equal(chained.isError, false);
+    assert.equal(chained.structuredContent.value, true);
+  });
+
+  await t.test('runs interpreter typed arrays without granting host globals', async () => {
+    const inspect = await client.callTool({ name: 'inspect_js', arguments: {} });
+    const version = inspect.structuredContent.value.codemodeVersion;
+    const [major, minor] = version.split('.').map(Number);
+    if (!(major > 2 || (major === 2 && minor >= 6))) return;
+
+    const typed = await execute('return new Int8Array([1, 2, 3]).length;');
+    assert.equal(typed.isError, false);
+    assert.equal(typed.structuredContent.value, 3);
+
+    const globalThisResult = await execute('return globalThis');
+    assert.equal(globalThisResult.isError, true);
+    assert.match(globalThisResult.structuredContent.error.message, /Unknown identifier/);
+  });
+
   await t.test('caps serialized output after accounting for markers and escaped text', async () => {
     for (const character of ['x', '\\']) {
       const result = await execute(`return ${JSON.stringify(character)}.repeat(16000)`);

@@ -1,5 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import {
+  compileGuestJavaScript,
   detectCapabilities,
   filterCompatibleExtensions,
   getBuiltinGlobals,
@@ -154,6 +155,16 @@ async function run() {
 
   const runOptions = { extensions: extSelection.selected };
 
+  let programInput = code;
+  if (mode !== 'resume' && code !== undefined) {
+    const compiled = await compileGuestJavaScript(code);
+    if (!compiled.ok) {
+      parentPort.postMessage(publicResult(compiled));
+      return;
+    }
+    programInput = compiled.value;
+  }
+
   let program;
   if (mode === 'resume') {
     if (!capabilities.suspend || typeof runtime.resume !== 'function') {
@@ -177,7 +188,7 @@ async function run() {
     }
     program = runtime.resume(state, runOptions);
   } else {
-    program = runtime.program(code, bindings, runOptions);
+    program = runtime.program(programInput, bindings, runOptions);
   }
 
   const executeEffect = suspendAfterMs === undefined || !capabilities.suspend

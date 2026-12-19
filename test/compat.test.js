@@ -52,6 +52,18 @@ test('defers custom extensions automatically if a future @opencode/codemode adds
     assert.equal(builtinGlobals.has('Uint8Array'), true);
     assert.equal(builtinGlobals.has('DataView'), true);
   }
+  // psychoscript 0.20 / CodeMode 2.6 adds the other typed-array constructors.
+  // They are interpreter builtins, not host grants.
+  if (major > 2 || (major === 2 && minor >= 6)) {
+    for (const name of [
+      'Int8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array',
+      'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array',
+      'Float64Array', 'BigInt64Array', 'BigUint64Array',
+    ]) {
+      assert.equal(builtinGlobals.has(name), true, name);
+    }
+    assert.equal(builtinGlobals.has('globalThis'), false);
+  }
 
   const colliding = Extension.make({
     name: 'crypto-shadow',

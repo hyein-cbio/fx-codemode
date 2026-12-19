@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { failure } from './result.js';
 
 export function getCodeModeVersion() {
   try {
@@ -127,6 +128,34 @@ function versionAtLeast(version, major, minor) {
 
 // 2.4.x `CodeMode.scanProgram` parses a source string. 2.5.0 walks an Acorn
 // program and leaves parsing to psychoscript, which is the interpreter parser.
+// CodeMode 2.6 reparses source with TypeScript erasure. Compile with the
+// interpreter's JavaScript parser and hand CodeMode the Script, so execute_js
+// keeps the meaning checkSource already accepted.
+export async function compileGuestJavaScript(code) {
+  const psycho = await importCodeModePsychoscript();
+  if (typeof psycho.Runtime?.make !== 'function') {
+    if (versionAtLeast(getCodeModeVersion(), 2, 6)) {
+      return failure('UnsupportedFeature', 'Installed @opencode/codemode cannot compile guest JavaScript.');
+    }
+    return { ok: true, value: code };
+  }
+
+  const runtime = psycho.Runtime.make({ typescript: false });
+  if (typeof runtime.compile !== 'function') {
+    if (versionAtLeast(getCodeModeVersion(), 2, 6)) {
+      return failure('UnsupportedFeature', 'Installed @opencode/codemode cannot compile guest JavaScript.');
+    }
+    return { ok: true, value: code };
+  }
+
+  const compiled = runtime.compile(code, { typescript: false });
+  const normalized = normalizeScanResult(compiled);
+  if (!normalized?.ok) {
+    return normalized ?? failure('ParseError', 'Unable to compile guest JavaScript.');
+  }
+  return { ok: true, value: normalized.value };
+}
+
 export async function scanGuestProgram(code, globals) {
   const codemode = await import('@opencode/codemode');
   if (versionAtLeast(getCodeModeVersion(), 2, 5)) {
