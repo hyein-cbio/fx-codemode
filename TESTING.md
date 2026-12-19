@@ -49,13 +49,14 @@ CodeMode `2.6.4` keeps `effect` `4.1.0` and `acorn` `8.15.0`. It moves the inter
 Behavioral deltas that this server reaches:
 
 - CodeMode now builds the interpreter with `typescript: true`, and `scanTools` parses with `{ typescript: true }`. Direct CodeMode can run `const x: number = 1; return x;`. This server still parses guest source with root Acorn and, for `inspect_js`, with psychoscript `parseProgram` without TypeScript. `execute_js` and `inspect_js` reject that source as `ParseError`. Covered by `test/server.test.js`.
+- TypeScript erasure also changes some valid JavaScript. Before the adapter, `class Config { readonly` followed by `enabled = true }` returned `["readonly","enabled"]` on CodeMode `2.5.1` and `["enabled"]` on `2.6.4`. `const a = 1, b = 2, min = 0; return a < b > (min);` returned `true` on `2.5.1` and failed with `a is not a function` on `2.6.4`. Both inputs pass the Acorn gate. `execute_js` now compiles accepted source with psychoscript `Runtime.compile` in JavaScript mode and passes that `Script` to `CodeMode.program`, so CodeMode does not reparse it as TypeScript. After the adapter, both programs match the `2.5.1` results. Covered by `test/server.test.js`.
 - psychoscript `0.20.0` exposes the typed-array constructors `Int8Array`, `Uint8ClampedArray`, `Int16Array`, `Uint16Array`, `Int32Array`, `Uint32Array`, `Float16Array`, `Float32Array`, `Float64Array`, `BigInt64Array`, and `BigUint64Array`. They are interpreter builtins, not host grants. `globalThis` stays absent, and `return globalThis` is an unknown identifier. Covered by `test/compat.test.js` and `test/server.test.js`.
 - Snapshot `FORMAT` stays 5. A snapshot from CodeMode `2.5.1` / psychoscript `0.16.0` (build `e0febec91949bea7`) fails on `2.6.4` / `0.20.0` (build `067991b7e834f44a`) with `SnapshotError`: `This state was saved by another psychoscript build`. Same-version suspend/resume stays covered by `npm test` and the fx probe. Cross-version resume is not a contract.
 - `CodeMode.make` in `src/worker.js` still passes tools, extensions, hooks, and limits. New CodeMode options (`warmup`, `unlisted`, session `globalObject`) are unused. Existing Effect interop, scan, Hasher suspend/resume, and stdio tests still apply. Root `acorn` stays `8.15.0`.
 
 fx `v0.0.21` compared with tag `v0.0.20`: `fx mcp --help` is unchanged. Project approval is still required. Unapproved `fx mcp show codemode --json` reports `waiting_for_approval` and exits 1 on both releases. After `fx mcp approve codemode`, show is `ready` with `execute_js`, `resume_js`, and `inspect_js`. Ask still uses toolbox `open` then `run` for `mcp_codemode_execute_js`, `mcp_codemode_inspect_js`, and `mcp_codemode_resume_js`. Tool-alias hashing changed for overlapping or long names; these three names stayed the plain `mcp_codemode_*` aliases in the probe. `fx mcp call` was not used. Host diffs that this server does not depend on include elicitation, HTTP login, menu presentation, and built-in tool placement words (`on_demand` / `always`).
 
-Out of scope: CodeMode `warmup`, unlisted-tool gating, TypeScript as a guest language, experimental sessions, and fx features outside project MCP stdio. No guest grant was added. No server source change was required.
+Out of scope: CodeMode `warmup`, unlisted-tool gating, TypeScript as a guest language, experimental sessions, and fx features outside project MCP stdio. No guest grant was added. The server change is the JavaScript compile step in `src/codemode-compat.js` and `src/worker.js`.
 
 ### Node 24 lane
 
@@ -70,7 +71,7 @@ Candidate graph after install:
 
 `npm ls --all` exited 0. `npm audit --audit-level=moderate` and `npm audit --omit=dev --audit-level=moderate` both printed `found 0 vulnerabilities` (exit 0). The outputs match because the package has no `devDependencies`. The same two commands on the starting tree also printed `found 0 vulnerabilities`.
 
-`npm test` (`node --test`, unfiltered) on the candidate: exit 0, 50 passed, 0 failed, 0 skipped, duration_ms `16279.518184`. The starting tree (`@opencode/codemode@2.5.1`): first run exit 1, 47 passed, 1 failed, 0 skipped. The failure was `OpenAPI tools over MCP stdio`, which saw one extra empty `Authorization` header. An immediate retry exited 0, 48 passed, 0 failed, 0 skipped, duration_ms `15846.859867`. The candidate run of that same test passed. The extra candidate tests are the TypeScript gate and the typed-array builtins.
+`npm test` (`node --test`, unfiltered) on the candidate after the JavaScript compile fix: exit 0, 51 passed, 0 failed, 0 skipped, duration_ms `11105.904538`. The starting tree (`@opencode/codemode@2.5.1`): first run exit 1, 47 passed, 1 failed, 0 skipped. The failure was `OpenAPI tools over MCP stdio`, which saw one extra empty `Authorization` header. An immediate retry exited 0, 48 passed, 0 failed, 0 skipped, duration_ms `15846.859867`. The candidate run of that same test passed. The extra candidate tests are the TypeScript gate, the JavaScript-meaning cases, and the typed-array builtins.
 
 ### fx hosts on Node 24
 
@@ -87,7 +88,7 @@ On the candidate with fx `0.0.21`: before approval, `fx mcp show codemode --json
 
 ### Packed bin
 
-`npm pack --dry-run --json --ignore-scripts` lists 16 files: `package.json`, `LICENSE`, `README.md`, and `src/*.js`, including `src/server.js`. It does not list tests, the lockfile, or credentials. A disposable extract with the candidate lockfile staged only in that copy installed with engine-strict `npm ci` on Node 24 (exit 0, CodeMode `2.6.4`). The stdio client against that `src/server.js` listed the three tools, executed `42` with matching text and structured content, reported `codemodeVersion` `2.6.4` from `inspect_js`, returned the `process` reference as an error, and resumed the hasher snapshot. The staged lockfile was not in the tarball.
+`npm pack --dry-run --json --ignore-scripts` lists 16 files: `package.json`, `LICENSE`, `README.md`, and `src/*.js`, including `src/server.js`. It does not list tests, the lockfile, or credentials. A disposable extract with the candidate lockfile staged only in that copy installed with engine-strict `npm ci` on Node 24 (exit 0, CodeMode `2.6.4`). The stdio client against that `src/server.js` listed the three tools, executed `42` with matching text and structured content, reported `codemodeVersion` `2.6.4` from `inspect_js`, returned the `process` reference as an error, and resumed the hasher snapshot. The same packed server returned `["readonly","enabled"]` and `true` for the two JavaScript cases above. The staged lockfile was not in the tarball.
 
 ### Verdict
 
@@ -95,9 +96,9 @@ On the candidate with fx `0.0.21`: before approval, `fx mcp show codemode --json
 | --- | --- |
 | Node 24 engine-strict install, starting tree and candidate | Exit 0 |
 | Node 24 server suite, starting tree CodeMode 2.5.1 | Retry: 48 passed, 0 failed, 0 skipped |
-| Node 24 server suite, candidate CodeMode 2.6.4 | 50 passed, 0 failed, 0 skipped |
+| Node 24 server suite, candidate CodeMode 2.6.4 | 51 passed, 0 failed, 0 skipped |
 | Node 24 audits, starting tree and candidate | 0 vulnerabilities, both scopes |
-| fx 0.0.20 and 0.0.21 with CodeMode 2.5.1 and 2.6.4 | Host probe passed in all four cells |
+| fx 0.0.20 and 0.0.21 with CodeMode 2.5.1 and 2.6.4 | Host probe passed in all four cells. The two CodeMode 2.6.4 cells were rerun after the JavaScript compile fix and exited 0. |
 | Packed bin, candidate, Node 24 | Stdio smoke passed |
 | Other fx platforms | Not run |
 

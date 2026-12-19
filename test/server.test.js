@@ -222,6 +222,17 @@ test('Codemode over stdio', { timeout: 30_000 }, async (t) => {
     assert.equal(inspected.structuredContent.error.kind, 'ParseError');
   });
 
+  await t.test('keeps JavaScript meaning when CodeMode would otherwise erase TypeScript', async () => {
+    const readonlyField = 'class Config {\n  readonly\n  enabled = true\n}\nreturn Object.keys(new Config());';
+    const fields = await execute(readonlyField);
+    assert.equal(fields.isError, false);
+    assert.deepEqual(fields.structuredContent.value, ['readonly', 'enabled']);
+
+    const chained = await execute('const a = 1, b = 2, min = 0; return a < b > (min);');
+    assert.equal(chained.isError, false);
+    assert.equal(chained.structuredContent.value, true);
+  });
+
   await t.test('runs interpreter typed arrays without granting host globals', async () => {
     const inspect = await client.callTool({ name: 'inspect_js', arguments: {} });
     const version = inspect.structuredContent.value.codemodeVersion;
