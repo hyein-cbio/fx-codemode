@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Resolve `@opencode/codemode` `2.6.4` (from `2.5.1`) inside the existing `^2.4.3` range. That release depends on `psychoscript` `0.20.0` (from `0.16.0`). Root `acorn` stays `8.15.0`, and psychoscript still pins nested `acorn` `8.16.0`. `effect` `4.1.0`, `@modelcontextprotocol/sdk` `1.32.2`, and `zod` `4.6.7` are unchanged.
+- Keep the server's Acorn source gate. CodeMode `2.6.4` can erase TypeScript, and this server still rejects type annotations as `ParseError`. The interpreter now exposes the other typed-array constructors; `globalThis` stays unavailable.
+- Record fx `v0.0.21` as the verified host on Node 24 / Linux x86_64. fx `v0.0.20` still passes and is not a new minimum. A snapshot from `psychoscript` `0.16.0` does not resume on `0.20.0` because the build id changed. Snapshot format stays 5. Same-version suspend/resume is unchanged.
 - Resolve `@opencode/codemode` `2.5.1` (from `2.5.0`) inside the existing `^2.4.3` range. That release depends on `psychoscript` `0.16.0` (from `0.15.0`). Root `acorn` stays `8.15.0`, and psychoscript still pins nested `acorn` `8.16.0`. `effect` `4.1.0`, `@modelcontextprotocol/sdk` `1.32.2`, and `zod` `4.6.7` are unchanged.
 - Record fx `v0.0.20` as the verified host on Node 24 / Linux x86_64. fx `v0.0.19` still passes and is not a new minimum. A snapshot from `psychoscript` `0.15.0` (format 4) does not resume on `0.16.0` (format 5), and the reverse also fails. Same-version suspend/resume is unchanged.
 - Require Node.js 24 or later, matching the minimum required by `psychoscript`.
