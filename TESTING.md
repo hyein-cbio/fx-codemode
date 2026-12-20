@@ -4,7 +4,21 @@ This file records compatibility checks against `@opencode/codemode` and the fx C
 
 The current manifest requires Node.js 24 or later, matching `psychoscript`. The verified host below is a regression reference for this tree. It is not a new minimum, and there is no documented fx floor.
 
-## Verified fx host
+## Current checkout
+
+On macOS arm64 with Node **26.15.1**, all 54 tests passed via npm test on
+both CodeMode **2.6.6** (psychoscript **0.20.0**) and **2.4.3** (isolated
+no-save install). The stdio tests check that inspection retains comparison
+operands, comparisons do not call extension or workspace functions, and a
+successful workspace call is recorded once even if the guest then fails.
+Forcing TypeScript parsing and compilation in a disposable **2.6.6** copy
+made all four JavaScript regression cases fail as expected.
+
+With a temporary home directory and the **2.6.6** server, fx **0.0.21**
+reported ready and listed execute_js, resume_js and inspect_js via fx mcp show.
+This discovery check did not repeat the full fx ask probe below.
+
+## Verified fx host (CodeMode 2.6.4)
 
 ```json
 {

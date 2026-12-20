@@ -49,6 +49,24 @@ test('Workspace read-only CodeMode tools over stdio', { timeout: 25_000 }, async
     });
   });
 
+  await t.test('a comparison is not a workspace call, but an explicit call runs once before failure', async () => {
+    const compared = await execute('const b = 2; return await (tools.workspace.stat < b > ("README.md"));', {
+      includeToolCalls: true,
+    });
+    assert.equal(compared.isError, true);
+    assert.equal(compared.structuredContent.error.kind, 'InvalidDataValue');
+    assert.deepEqual(compared.structuredContent.toolCalls, []);
+
+    const failed = await execute(`
+      const a = 1, b = 2;
+      await tools.workspace.stat(a < b > (0) ? 'README.md' : 'missing');
+      return null.x;
+    `, { includeToolCalls: true });
+    assert.equal(failed.isError, true);
+    assert.equal(failed.structuredContent.error.kind, 'ExecutionFailure');
+    assert.deepEqual(failed.structuredContent.toolCalls, [{ name: 'workspace.stat', status: 'success' }]);
+  });
+
   await t.test('batches list, freeform stat, line-sliced read, and search in one MCP call', async () => {
     const res = await execute(`
       const listed = await tools.workspace.list({ recursive: true });

@@ -160,7 +160,7 @@ export async function scanGuestProgram(code, globals) {
   const codemode = await import('@opencode/codemode');
   if (versionAtLeast(getCodeModeVersion(), 2, 5)) {
     const { parseProgram } = await importCodeModePsychoscript();
-    const parsed = parseProgram(code);
+    const parsed = parseProgram(code, { typescript: false });
     if (!parsed.ok) return normalizeScanResult(parsed);
     return normalizeScanResult(codemode.CodeMode.scanProgram(parsed.program, globals));
   }

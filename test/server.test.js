@@ -231,6 +231,30 @@ test('Codemode over stdio', { timeout: 30_000 }, async (t) => {
     const chained = await execute('const a = 1, b = 2, min = 0; return a < b > (min);');
     assert.equal(chained.isError, false);
     assert.equal(chained.structuredContent.value, true);
+
+    const nested = await execute(`
+      const a = 1, b = 2, min = 0;
+      return [(a < b > (min)) === (b < a > (min)), a < b > (min) ? 7 : 8, a < b > (min) && b > a];
+    `);
+    assert.deepEqual(nested.structuredContent, { ok: true, value: [false, 7, true] });
+  });
+
+  await t.test('inspect_js retains globals in comparison operands, not erased type arguments', async () => {
+    const code = 'const a = 1; return a < hash > (0);';
+    const inspected = await client.callTool({ name: 'inspect_js', arguments: { code } });
+    assert.equal(inspected.isError, false);
+    assert.deepEqual(inspected.structuredContent.value.references.globals, ['hash']);
+    assert.deepEqual((await execute(code)).structuredContent, { ok: true, value: false });
+  });
+
+  await t.test('a comparison with an extension function never calls it', async () => {
+    // TypeScript erasure would turn the comparison into path.basename("a/b").
+    const compared = await execute('const b = 2; return path.basename < b > ("a/b");', {
+      includeExtensionCalls: true,
+    });
+    assert.equal(compared.isError, true);
+    assert.equal(compared.structuredContent.error.kind, 'InvalidDataValue');
+    assert.deepEqual(compared.structuredContent.extensionCalls, []);
   });
 
   await t.test('runs interpreter typed arrays without granting host globals', async () => {

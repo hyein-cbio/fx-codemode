@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update the lockfile to `@opencode/codemode` `2.6.6` within the existing `^2.4.3` range. Explicitly parse JavaScript during inspection as well as execution. Cover comparisons that TypeScript would turn into extension calls.
+
 - Resolve `@opencode/codemode` `2.6.4` (from `2.5.1`) inside the existing `^2.4.3` range. That release depends on `psychoscript` `0.20.0` (from `0.16.0`). Root `acorn` stays `8.15.0`, and psychoscript still pins nested `acorn` `8.16.0`. `effect` `4.1.0`, `@modelcontextprotocol/sdk` `1.32.2`, and `zod` `4.6.7` are unchanged.
 - Keep the server's Acorn source gate. CodeMode `2.6.4` can erase TypeScript, and this server still rejects type annotations as `ParseError`. `execute_js` compiles accepted source as JavaScript before CodeMode runs it, so a semicolonless `readonly` class field and a chained comparison keep their JavaScript meaning. The interpreter now exposes the other typed-array constructors; `globalThis` stays unavailable.
 - Record fx `v0.0.21` as the verified host on Node 24 / Linux x86_64. fx `v0.0.20` still passes and is not a new minimum. A snapshot from `psychoscript` `0.16.0` does not resume on `0.20.0` because the build id changed. Snapshot format stays 5. Same-version suspend/resume is unchanged.
