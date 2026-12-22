@@ -18,7 +18,7 @@ With a temporary home directory and the **2.6.6** server, fx **0.0.21**
 reported ready and listed execute_js, resume_js and inspect_js via fx mcp show.
 This discovery check did not repeat the full fx ask probe below.
 
-## Verified fx host (CodeMode 2.6.4)
+## Verified fx host (CodeMode 2.6.7)
 
 ```json
 {
@@ -29,7 +29,87 @@ This discovery check did not repeat the full fx ask probe below.
 }
 ```
 
-Checked with `@opencode/codemode` `2.6.4` and `psychoscript` `0.20.0` on Node `v24.24.0` / Linux x86_64. The previous verified host, fx `v0.0.20`, also passed against this tree and against the `2.5.1` tree. Release: https://github.com/vercel-labs/fx/releases/tag/v0.0.21. Untested fx assets: linux aarch64, macOS aarch64, macOS x86_64.
+Checked with `@opencode/codemode` `2.6.7` and `psychoscript` `0.20.0` on Node `v24.24.0` / Linux x86_64. fx `v0.0.21` is the same verified host as the previous CodeMode `2.6.4` record. It is a regression reference, not a minimum. Release: https://github.com/vercel-labs/fx/releases/tag/v0.0.21. Untested fx assets: linux aarch64, macOS aarch64, macOS x86_64.
+
+## Attempt 2026-12-22
+
+- Starting `main`: `e27f20f2f63b5a07fdad4e44159a9a15ace8d008`
+- Declared range: `@opencode/codemode` `^2.4.3` (manifest and lockfile root agree)
+- Locked CodeMode before this change: `2.6.6` (`psychoscript` `0.20.0`)
+- npm `dist-tags.latest` at lookup: `2.6.7` (stable, satisfies `^2.4.3`, greater than `2.6.6`)
+- Target CodeMode: `2.6.7`
+- Verified host before this change: fx `v0.0.21` (version `0.0.21`, release id `488536112`, peeled commit `1790ba8e60805e815050114481c3110f260ab7d0`). Not a minimum.
+- Target fx: `v0.0.21` (unchanged; GitHub latest equals the verified host)
+- No open pull request covered these targets
+- No documented fx floor
+
+### Provenance
+
+| Artifact | Version | Integrity |
+| --- | --- | --- |
+| `@opencode/codemode` | 2.6.6 | `sha512-cESBoyGgsOW75dxpFn2S0NUN/Qk4ALMR/KVzZMKUR3EckkHtwgPv+00SnhcYXzqig44aE9BQX540lbam8tDvWQ==` |
+| `@opencode/codemode` | 2.6.7 | `sha512-QviqsXeO7X1Xf3BVYgI98/DEwg8lJWHWFl4qUUQCe/ofhOLmthxBDRIpl0rUEHrEZeAV0g/yoc7OwX7Vp2EO0Q==` |
+| `psychoscript` | 0.20.0 | `sha512-XuQOSsg2hPnbqc6CMougR5RiZTLa+pkvxBtOsqglEUiZ1Ip4cqCEhw9n2REARShZjUlF4NBeI3ArEJ2mEGqYaQ==` |
+| fx linux x86_64 | tag `v0.0.21` | asset `fx-linux-x86_64.tar.gz` id `903260519`, sha256 `60aed37d851e524c262187e4b7a3403ed6a85581f0dbf735a1f71b01467a22b1` |
+
+Tarballs: `https://registry.npmjs.org/@opencode/codemode/-/codemode-2.6.6.tgz`, `https://registry.npmjs.org/@opencode/codemode/-/codemode-2.6.7.tgz`, `https://registry.npmjs.org/psychoscript/-/psychoscript-0.20.0.tgz`. Each packed tarball matched the registry SRI digest before extraction. The fx digest matches the release asset digest and the `.sha256` sidecar. `fx --version` printed `0.0.21`. Node `v24.24.0` linux-x64 matches `https://nodejs.org/dist/v24.24.0/SHASUMS256.txt` (`e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17`). Neither CodeMode package publishes `engines` or `gitHead`. psychoscript `0.20.0` requires Node `>=24` and Bun `>=1.4`, pins `acorn` `8.16.0`, and peers `effect` `^4.1.0`. CodeMode `2.6.7` still depends on `acorn` `8.15.0` and `effect` `4.1.0`.
+
+### What changed, and what was tested
+
+Published CodeMode `2.6.7` differs from `2.6.6` in `package.json` (version only), `dist/codemode/tool-schema.js`, and `dist/codemode/tool-runtime.js`. Types, exports, README, `codemode.js`, `scan.js`, and the other runtime modules are unchanged. `psychoscript` stays `0.20.0`. Snapshot `FORMAT` stays 5. Effect and Acorn versions are unchanged. The server and CodeMode still resolve one Effect ESM file.
+
+Behavioral deltas that this server reaches:
+
+- `tool-schema.js` renders an empty `enum` as `never`. A loopback OpenAPI fixture with `choice: { enum: [] }` produced `choice: ,` on CodeMode `2.6.6` and `choice: never` on `2.6.7`, both in `inspect_js` and in `search()`. Calling that operation with a value still fails. Covered by `test/codemode-features.test.js`. The `never` assertion is gated to CodeMode `2.6.7` and later so older locked or isolated installs keep their previous catalog text.
+- `tool-runtime.js` rewrites an `UnknownTool` message when the closest suggestion equals the missing path. Guest calls used by this server still report paths such as `workspace.reads`, and the suggestion remains `tools.workspace.read`. Those messages matched on `2.6.6` and `2.6.7`. `test/workspace.test.js` asserts the error kind, the suggestion, and that no workspace tool ran.
+
+fx `v0.0.21` is unchanged from the previous verified host, so there is no new host tag diff. The host probe still checks project approval, `fx mcp show codemode --json`, toolbox `open`/`run`, arithmetic `42`, runtime version, suspend/resume, and `return process` as an error. `fx mcp call` was not used.
+
+Out of scope: CodeMode `warmup`, unlisted-tool gating, TypeScript as a guest language, experimental sessions, and fx features outside project MCP stdio. No guest grant was added. No server source change was required.
+
+### Node 24 lane
+
+Environment: Node `v24.24.0`, npm `11.21.3`, Linux `6.12.120+` x86_64. The server process was that Node binary. npm cache and `HOME` were disposable. Installs used `NPM_CONFIG_ENGINE_STRICT=true npm ci --ignore-scripts --registry=https://registry.npmjs.org/`.
+
+Candidate graph after install:
+
+- `@opencode/codemode@2.6.7`
+- `psychoscript@0.20.0` with nested `acorn@8.16.0` and engines `node >=24`
+- root `acorn@8.15.0`, `effect@4.1.0`, `@modelcontextprotocol/sdk@1.32.2`, `zod@4.6.7`
+- `effect` resolved to `file:///tmp/fx-codemode-run-2026-12-22/cand-install/node_modules/effect/dist/index.js` from the server, CodeMode, and psychoscript
+
+`npm ls --all` exited 0. `npm audit --audit-level=moderate` and `npm audit --omit=dev --audit-level=moderate` both printed `found 0 vulnerabilities` (exit 0). The outputs match because the package has no `devDependencies`. The same two commands on the starting tree also printed `found 0 vulnerabilities`.
+
+`npm test` (`node --test`, unfiltered) on the candidate: exit 0, 56 passed, 0 failed, 0 skipped, duration_ms `13165.766611`. The starting tree (`@opencode/codemode@2.6.6`): exit 0, 54 passed, 0 failed, 0 skipped, duration_ms `13178.247901`. The extra candidate tests are the empty-enum catalog check and the unknown workspace tool check.
+
+### fx host on Node 24
+
+Each cell used an isolated `HOME`, the published binary by absolute path, `FX_DISABLE_KEYCHAIN=1`, `FX_AUTO_UPGRADE=0`, `FX_TEST_SKIP_ONBOARDING=1`, `FX_E2E_DISABLE_DOTENV=1`, and a loopback gateway for `/coding-agent/v1/models` and `/v4/ai/language-model`. The probe ran in a user network namespace with loopback up and non-loopback egress unreachable. No live model was used.
+
+| Cell | Result |
+| --- | --- |
+| CodeMode 2.6.6 + fx 0.0.21 | Probe exit 0, 10 tool calls, 9 success, 1 error |
+| CodeMode 2.6.7 + fx 0.0.21 | Probe exit 0, 10 tool calls, 9 success, 1 error |
+
+On the candidate with fx `0.0.21`: before approval, `fx mcp show codemode --json` was `waiting_for_approval` with no tools, and `fx ask` skipped `codemode`. After `fx mcp approve codemode`, show was `ready` with `execute_js`, `resume_js`, and `inspect_js`. `fx ask --json --auto --no-save` exited 0. Toolbox runs observed arithmetic `42`, `codemodeVersion` `2.6.7`, suspend then resume digest `c0f66f61c9a99fd7f4ab9af4770a7c2024fc3c85ddacbaeef145bf8666086643`, and `return process` with `isError: true`. fx listed that last `mcp_codemode_execute_js` call as `status: error`. The server process was gone after fx exited. The starting cell reported the same behavior for runtime version `2.6.6`.
+
+### Packed bin
+
+`npm pack --dry-run --json --ignore-scripts` lists 16 files: `package.json`, `LICENSE`, `README.md`, and `src/*.js`, including `src/server.js`. It does not list tests, the lockfile, or credentials. A disposable extract with the candidate lockfile staged only in that copy installed with engine-strict `npm ci` on Node 24 (exit 0, CodeMode `2.6.7`). The stdio client against that `src/server.js` listed the three tools, executed `42` with matching text and structured content, reported `codemodeVersion` `2.6.7` from `inspect_js`, returned the `process` reference as an error, and resumed the hasher snapshot. The staged lockfile was not in the tarball.
+
+### Verdict
+
+| Cell | Result |
+| --- | --- |
+| Node 24 engine-strict install, starting tree and candidate | Exit 0 |
+| Node 24 server suite, starting tree CodeMode 2.6.6 | 54 passed, 0 failed, 0 skipped |
+| Node 24 server suite, candidate CodeMode 2.6.7 | 56 passed, 0 failed, 0 skipped |
+| Node 24 audits, starting tree and candidate | 0 vulnerabilities, both scopes |
+| fx 0.0.21 with CodeMode 2.6.6 and 2.6.7 | Host probe passed in both cells |
+| Packed bin, candidate, Node 24 | Stdio smoke passed |
+| Other fx platforms | Not run |
+
+CodeMode `2.6.7` and fx `v0.0.21` passed on Node 24 / Linux x86_64. fx `v0.0.21` remains the verified host and is not a new minimum.
 
 ## Attempt 2026-12-19
 

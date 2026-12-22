@@ -557,3 +557,87 @@ test('Direct @opencode/codemode full-surface features (durable, idempotent, hook
   assert.equal(stdlibRes.value.uuidLen, 36);
   assert.ok(Array.isArray(stdlibRes.warnings) && stdlibRes.warnings.length >= 1);
 });
+
+function versionAtLeast(version, major, minor, patch) {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? '');
+  if (!match) return false;
+  const parts = match.slice(1).map(Number);
+  if (parts[0] !== major) return parts[0] > major;
+  if (parts[1] !== minor) return parts[1] > minor;
+  return parts[2] >= patch;
+}
+
+test('OpenAPI empty enum signatures stay typed and do not grant a value', { timeout: 20_000 }, async (t) => {
+  const httpServer = createServer((req, res) => {
+    res.writeHead(500, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'empty enum fixture must not be called' }));
+  });
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = httpServer.address();
+
+  const spec = {
+    openapi: '3.0.3',
+    info: { title: 'Empty Enum API', version: '1.0.0' },
+    paths: {
+      '/pick': {
+        get: {
+          operationId: 'pick',
+          parameters: [
+            { name: 'choice', in: 'query', required: true, schema: { enum: [] } },
+            { name: 'label', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: { 200: { description: 'ok' } },
+        },
+      },
+    },
+  };
+
+  const client = new Client({ name: 'fx-codemode-empty-enum-test', version: '0.2.0' });
+  t.after(async () => {
+    try { await client.close(); } finally { httpServer.close(); }
+  });
+
+  await client.connect(new StdioClientTransport({
+    command: process.execPath,
+    args: [entry],
+    env: {
+      CODEMODE_DISABLE_WORKSPACE: '1',
+      CODEMODE_OPENAPI_SPECS: JSON.stringify([{
+        name: 'demo',
+        spec,
+        baseUrl: `http://127.0.0.1:${port}`,
+      }]),
+    },
+  }));
+
+  const inspect = await client.callTool({ name: 'inspect_js', arguments: {} });
+  assert.equal(inspect.isError, false);
+  const version = inspect.structuredContent.value.codemodeVersion;
+  const pick = inspect.structuredContent.value.catalog.find((item) => item.path === 'api.demo.pick');
+  assert.ok(pick, 'empty-enum operation stays in the catalog');
+  assert.match(pick.signature, /label\?: string/);
+
+  const searched = await client.callTool({
+    name: 'execute_js',
+    arguments: { code: 'return search("pick").items.map((item) => item.signature);' },
+  });
+  assert.equal(searched.isError, false);
+  assert.equal(searched.structuredContent.value.length, 1);
+
+  // CodeMode 2.6.7 renders an empty enum as `never` instead of an empty type.
+  if (versionAtLeast(version, 2, 6, 7)) {
+    assert.match(pick.signature, /choice: never/);
+    assert.doesNotMatch(pick.signature, /choice: ,/);
+    assert.match(searched.structuredContent.value[0], /choice: never/);
+  }
+
+  const rejected = await client.callTool({
+    name: 'execute_js',
+    arguments: {
+      code: 'return await tools.api.demo.pick({ choice: "only", label: "x" });',
+      includeToolCalls: true,
+    },
+  });
+  assert.equal(rejected.isError, true);
+  assert.equal(rejected.structuredContent.ok, false);
+});
