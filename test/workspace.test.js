@@ -157,4 +157,16 @@ test('Workspace read-only CodeMode tools over stdio', { timeout: 25_000 }, async
     assert.ok(typeof res.structuredContent.value.text === 'string');
     assert.ok(!res.structuredContent.value.text.includes('\uFFFD'));
   });
+
+  await t.test('unknown workspace tools stay errors and suggest the real tool', async () => {
+    const missed = await execute('return await tools.workspace.reads({ path: "README.md" });', {
+      includeToolCalls: true,
+    });
+    assert.equal(missed.isError, true);
+    assert.equal(missed.structuredContent.error.kind, 'UnknownTool');
+    assert.match(missed.structuredContent.error.message, /Unknown tool 'workspace\.reads'/);
+    assert.match(missed.structuredContent.error.message, /Did you mean tools\.workspace\.read\?/);
+    assert.deepEqual(missed.structuredContent.toolCalls ?? [], []);
+    assert.doesNotMatch(missed.content[0].text, /TOP_SECRET_DATA/);
+  });
 });

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resolve `@opencode/codemode` `2.6.7` (from `2.6.6`) inside the existing `^2.4.3` range. That release still depends on `psychoscript` `0.20.0`, `effect` `4.1.0`, and `acorn` `8.15.0`. Root `acorn` stays `8.15.0`, and psychoscript still pins nested `acorn` `8.16.0`. `effect` `4.1.0`, `@modelcontextprotocol/sdk` `1.32.2`, and `zod` `4.6.7` are unchanged.
+- Cover the CodeMode `2.6.7` catalog change: an OpenAPI parameter with an empty enum is listed as `never` instead of an empty type, and a value is still rejected. A misspelled workspace tool remains an `UnknownTool` error and does not run the real tool. fx `v0.0.21` remains the verified host on Node 24 / Linux x86_64.
 - Update the lockfile to `@opencode/codemode` `2.6.6` within the existing `^2.4.3` range. Explicitly parse JavaScript during inspection as well as execution. Cover comparisons that TypeScript would turn into extension calls.
 
 - Resolve `@opencode/codemode` `2.6.4` (from `2.5.1`) inside the existing `^2.4.3` range. That release depends on `psychoscript` `0.20.0` (from `0.16.0`). Root `acorn` stays `8.15.0`, and psychoscript still pins nested `acorn` `8.16.0`. `effect` `4.1.0`, `@modelcontextprotocol/sdk` `1.32.2`, and `zod` `4.6.7` are unchanged.
