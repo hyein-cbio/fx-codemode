@@ -272,6 +272,64 @@ test('Codemode over stdio', { timeout: 30_000 }, async (t) => {
     assert.match(globalThisResult.structuredContent.error.message, /Unknown identifier/);
   });
 
+  await t.test('runs interpreter abort builtins without granting host APIs', async () => {
+    const inspect = await client.callTool({ name: 'inspect_js', arguments: {} });
+    const version = inspect.structuredContent.value.codemodeVersion;
+    const [major, minor] = version.split('.').map(Number);
+    if (!(major > 2 || (major === 2 && minor >= 7))) return;
+
+    const aborted = await execute(`
+      const controller = new AbortController();
+      const before = controller.signal.aborted;
+      controller.abort('stop');
+      const made = new DOMException('boom', 'AbortError');
+      return {
+        before,
+        after: controller.signal.aborted,
+        reason: String(controller.signal.reason),
+        madeName: made.name,
+        madeIsDom: made instanceof DOMException,
+      };
+    `);
+    assert.equal(aborted.isError, false);
+    assert.deepEqual(aborted.structuredContent.value, {
+      before: false,
+      after: true,
+      reason: 'stop',
+      madeName: 'AbortError',
+      madeIsDom: true,
+    });
+
+    for (const name of ['fetch', 'process', 'globalThis', 'EventTarget']) {
+      const denied = await execute(`return ${name}`);
+      assert.equal(denied.isError, true);
+      assert.match(denied.structuredContent.error.message, /Unknown identifier/);
+    }
+  });
+
+  await t.test('inspect_js does not treat a switch-case let as a host global', async () => {
+    const inspectMeta = await client.callTool({ name: 'inspect_js', arguments: {} });
+    const version = inspectMeta.structuredContent.value.codemodeVersion;
+    const [major, minor] = version.split('.').map(Number);
+    if (!(major > 2 || (major === 2 && minor >= 7))) return;
+
+    const inspected = await client.callTool({
+      name: 'inspect_js',
+      arguments: {
+        code: `
+          switch (1) {
+            case 1:
+              let hash = 1;
+              return hash;
+          }
+        `,
+      },
+    });
+    assert.equal(inspected.isError, false);
+    assert.deepEqual(inspected.structuredContent.value.references.globals, []);
+    assert.deepEqual(inspected.structuredContent.value.references.tools, []);
+  });
+
   await t.test('caps serialized output after accounting for markers and escaped text', async () => {
     for (const character of ['x', '\\']) {
       const result = await execute(`return ${JSON.stringify(character)}.repeat(16000)`);

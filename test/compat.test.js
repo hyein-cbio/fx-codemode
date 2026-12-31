@@ -64,6 +64,15 @@ test('defers custom extensions automatically if a future @opencode/codemode adds
     }
     assert.equal(builtinGlobals.has('globalThis'), false);
   }
+  // psychoscript 0.22 / CodeMode 2.7 adds AbortController, AbortSignal, and DOMException.
+  // They are interpreter builtins, not host grants.
+  if (major > 2 || (major === 2 && minor >= 7)) {
+    for (const name of ['AbortController', 'AbortSignal', 'DOMException']) {
+      assert.equal(builtinGlobals.has(name), true, name);
+    }
+    assert.equal(builtinGlobals.has('fetch'), false);
+    assert.equal(builtinGlobals.has('EventTarget'), false);
+  }
 
   const colliding = Extension.make({
     name: 'crypto-shadow',
@@ -105,6 +114,30 @@ test('scans guest source without executing it', async () => {
   assert.ok([...scan.value.modules].includes('path'));
   assert.ok([...scan.value.globals.keys()].includes('hash'));
   assert.ok([...scan.value.globals.keys()].includes('search'));
+});
+
+test('scan treats a switch-case let as a local binding', async () => {
+  const [major, minor] = getCodeModeVersion().split('.').map(Number);
+  if (!(major > 2 || (major === 2 && minor >= 7))) return;
+
+  const shadowed = await scanGuestProgram(`
+    switch (1) {
+      case 1:
+        let hash = 1;
+        return hash;
+    }
+  `, ['hash', 'path', 'search']);
+  assert.equal(shadowed.ok, true);
+  assert.deepEqual([...shadowed.value.globals.keys()], []);
+
+  const discriminant = await scanGuestProgram(`
+    switch (search) {
+      case 1:
+        return 1;
+    }
+  `, ['hash', 'path', 'search']);
+  assert.equal(discriminant.ok, true);
+  assert.deepEqual([...discriminant.value.globals.keys()], ['search']);
 });
 
 test('adapts across catalog, error, and scanProgram shape variations', () => {
